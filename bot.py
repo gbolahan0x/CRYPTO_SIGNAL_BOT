@@ -6,6 +6,7 @@ Uses CoinGecko API (free, no key) + technical analysis to send BUY/SELL/HOLD sig
 import logging
 import json
 import os
+import tempfile
 from datetime import datetime
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -31,15 +32,37 @@ logger = logging.getLogger(__name__)
 # ─── User data helpers ───────────────────────────────────────────────────────
 
 def load_data() -> dict:
-    if os.path.exists(DATA_FILE):
-        with open(DATA_FILE) as f:
-            return json.load(f)
-    return {}
+    if not os.path.exists(DATA_FILE):
+        return {}
+
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except json.JSONDecodeError as e:
+        logger.warning(f"Data file is invalid JSON ({DATA_FILE}); starting fresh. Error: {e}")
+        return {}
+    except OSError as e:
+        logger.warning(f"Could not read data file ({DATA_FILE}); starting fresh. Error: {e}")
+        return {}
 
 
 def save_data(data: dict):
-    with open(DATA_FILE, "w") as f:
-        json.dump(data, f, indent=2)
+    os.makedirs(os.path.dirname(DATA_FILE) or ".", exist_ok=True)
+
+    fd, tmp_path = tempfile.mkstemp(prefix="data_", suffix=".json", dir=os.path.dirname(DATA_FILE) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, DATA_FILE)
+    finally:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
 
 
 def get_user_watchlist(chat_id: str, data: dict) -> list:
